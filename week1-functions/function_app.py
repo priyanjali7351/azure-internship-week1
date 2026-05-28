@@ -1,64 +1,68 @@
 import azure.functions as func
 import logging
 import json
+import os
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 
-# ── Health Check Function ──
+# -- Health Check --
 @app.route(route="health")
 async def health_check(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info("Health check endpoint called")
-    
-    response_body = {
-        "status": "running",
-        "message": "Azure Function is healthy!"
-    }
-    
+    logging.info("Health check called")
     return func.HttpResponse(
-        body=json.dumps(response_body),
+        body=json.dumps({"status": "running"}),
         status_code=200,
         mimetype="application/json"
     )
 
-# ── Calculator Function ──
-# URL: GET /api/calculate?x=10&y=20
+# -- Calculator --
 @app.route(route="calculate")
 async def calculate(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info("Calculate endpoint called")
-    
-    # Get query parameters from URL
     x_str = req.params.get("x")
     y_str = req.params.get("y")
-    
-    # Validate inputs
+
     if x_str is None or y_str is None:
         return func.HttpResponse(
-            body=json.dumps({"error": "Please provide x and y as query parameters"}),
+            body=json.dumps({"error": "Please provide x and y"}),
             status_code=400,
             mimetype="application/json"
         )
-    
-    try:
-        x = float(x_str)
-        y = float(y_str)
-    except ValueError:
-        return func.HttpResponse(
-            body=json.dumps({"error": "x and y must be numbers"}),
-            status_code=400,
-            mimetype="application/json"
-        )
-    
-    result = {
-        "x": x,
-        "y": y,
-        "sum": x + y,
-        "difference": x - y,
-        "product": x * y,
-        "quotient": x / y if y != 0 else None
-    }
-    
+
+    x = float(x_str)
+    y = float(y_str)
+
     return func.HttpResponse(
-        body=json.dumps(result),
+        body=json.dumps({"x": x, "y": y, "sum": x + y}),
         status_code=200,
         mimetype="application/json"
     )
+
+# -- Secret Demo --
+def get_secret(secret_name: str) -> str:
+    from azure.identity import DefaultAzureCredential
+    from azure.keyvault.secrets import SecretClient
+    vault_url = os.environ.get("KEY_VAULT_URL")
+    credential = DefaultAzureCredential()
+    client = SecretClient(vault_url=vault_url, credential=credential)
+    secret = client.get_secret(secret_name)
+    return secret.value
+
+@app.route(route="secret-demo")
+async def secret_demo(req: func.HttpRequest) -> func.HttpResponse:
+    try:
+        openai_key = get_secret("openai-api-key")
+        return func.HttpResponse(
+            body=json.dumps({
+                "message": "Secret retrieved successfully!",
+                "key_length": len(openai_key)
+            }),
+            status_code=200,
+            mimetype="application/json"
+        )
+    except Exception as e:
+        logging.error(f"Failed to get secret: {e}")
+        return func.HttpResponse(
+            body=json.dumps({"error": "Could not retrieve secret"}),
+            status_code=500,
+            mimetype="application/json"
+        )
